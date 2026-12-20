@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Music Player</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,700;12..96,800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e9edf5;--ink:#141a2e;--mute:#5d6680;--line:#c9d0e0;--card:#f7f9fd;--acc:#2b4cff;--acc-ink:#fff;--buf:#9fb0ff;--err:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1221;--ink:#eef1fb;--mute:#8e98b8;--line:#262d49;--card:#161b30;--acc:#6f86ff;--acc-ink:#0e1221;--buf:#3a4880;--err:#ff8a80}}
+*{box-sizing:border-box;margin:0}
+html,body{min-height:100%}
+body{background:var(--bg);color:var(--ink);font-family:'Bricolage Grotesque',system-ui,sans-serif;display:flex;justify-content:center;padding:max(24px,env(safe-area-inset-top)) 20px max(24px,env(safe-area-inset-bottom))}
+main{width:100%;max-width:520px;display:flex;flex-direction:column;gap:20px}
+h1{font-size:clamp(2.4rem,11vw,3.6rem);font-weight:800;letter-spacing:-.04em;line-height:.95}
+.sub{color:var(--mute);font-size:.95rem}
+.now{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;display:flex;flex-direction:column;gap:14px}
+.title{font-size:1.5rem;font-weight:700;letter-spacing:-.02em}
+
+/* Seek: custom bar sits under a transparent range input, both in one wrapper so they line up exactly */
+.seekwrap{position:relative;height:28px}
+.bar{position:absolute;left:9px;right:9px;top:50%;height:8px;margin-top:-4px;border-radius:8px;background:var(--line);overflow:hidden}
+.bar .buf{position:absolute;inset:0 auto 0 0;width:0;background:var(--buf)}
+.bar .pos{position:absolute;inset:0 auto 0 0;width:0;background:var(--acc)}
+input[type=range]{position:absolute;inset:0;width:100%;height:100%;margin:0;background:transparent;-webkit-appearance:none;appearance:none;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:28px;background:transparent}
+input[type=range]::-moz-range-track{height:28px;background:transparent}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;margin-top:5px;border-radius:50%;background:var(--acc);border:0}
+input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:var(--acc);border:0}
+input[type=range]:disabled{cursor:default}
+input[type=range]:disabled::-webkit-slider-thumb{opacity:0}
+input[type=range]:disabled::-moz-range-thumb{opacity:0}
+input[type=range]:focus-visible{outline:3px solid var(--acc);outline-offset:2px;border-radius:8px}
+
+.times{display:flex;justify-content:space-between;font-size:.85rem;color:var(--mute);font-variant-numeric:tabular-nums}
+.dl{display:flex;justify-content:space-between;font-size:.9rem;font-variant-numeric:tabular-nums}
+.err{color:var(--err);font-size:.9rem;font-weight:700}
+.err[hidden]{display:none}
+.ctrl{display:flex;align-items:center;justify-content:center;gap:18px}
+button{font:inherit;cursor:pointer;border:0;color:var(--ink);background:none}
+.ico{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line)}
+.play{width:68px;height:68px;border-radius:50%;background:var(--acc);color:var(--acc-ink);display:grid;place-items:center}
+button:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
+svg{width:24px;height:24px;fill:currentColor}
+ul{list-style:none;padding:0;display:flex;flex-direction:column;gap:8px}
+li button{width:100%;text-align:left;display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-radius:14px;border:1px solid var(--line);background:var(--card);font-weight:700}
+li button[aria-current=true]{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+li small{color:var(--mute);font-weight:400;font-variant-numeric:tabular-nums}
+.note{color:var(--mute);font-size:.8rem}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Music<br>Player</h1>
+    <p class="sub">Nothing is downloaded until you press play.</p>
+  </header>
+
+  <section class="now" aria-label="Now playing">
+    <div class="title" id="title">Choose a song</div>
+    <div>
+      <div class="seekwrap">
+        <div class="bar" aria-hidden="true"><div class="buf" id="buf"></div><div class="pos" id="pos"></div></div>
+        <input type="range" id="seek" min="0" max="100000" value="0" aria-label="Seek" disabled>
+      </div>
+      <div class="times"><span id="cur">0:00</span><span id="dur">0:00</span></div>
+    </div>
+    <div class="dl"><span id="dlp">Part 0 of 0</span><span id="rem">Buffered: 0%</span></div>
+    <p class="err" id="err" role="alert" hidden></p>
+    <div class="ctrl">
+      <button class="ico" id="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zM9.5 12 18 6v12z"/></svg></button>
+      <button class="play" id="toggle" aria-label="Play"><svg id="ti" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button>
+      <button class="ico" id="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M16 6h2v12h-2zM6 18V6l8.5 6z"/></svg></button>
+    </div>
+  </section>
+
+  <ul id="list"></ul>
+  <p class="note">Each track plays all its parts in order and repeats forever. Keeps playing with the screen off. Use the lock screen controls to pause, skip or seek.</p>
+</main>
+
+<!-- Two audio elements: while one plays, the other preloads the next part for a near-gapless handoff.
+     preload="none": nothing is requested until the user presses play -->
+<audio id="a0" preload="none"></audio>
+<audio id="a1" preload="none"></audio>
+
+<script>
+// durs = length of each part in seconds (96kbps = 12,000 bytes/s, so size / 12000).
+// If you re-split the files, update these numbers. The last part of each track is shorter.
+const LIB=[
+  {title:'Music 1',name:'music1',durs:[...Array(11).fill(3600),671]},   // music1_part00 .. part11
+  {title:'Music 2',name:'music2',durs:[3600,3600,2514]}                 // music2_part00 .. part02
+];
+
+const $=id=>document.getElementById(id);
+const els=[$('a0'),$('a1')];
+let cur=0, m=-1, p=0, pre=-1, scrubbing=false;
+const A=()=>els[cur], B=()=>els[1-cur], M=()=>LIB[m];
+const srcOf=(mi,k)=>`audio/${LIB[mi].name}_part${String(k).padStart(2,'0')}.mp3`;
+const total=mi=>LIB[mi].durs.reduce((s,d)=>s+d,0);
+const offset=(mi,k)=>LIB[mi].durs.slice(0,k).reduce((s,d)=>s+d,0);
+const gtime=()=>offset(m,p)+(A().currentTime||0);
+const clear=el=>{el.pause();el.removeAttribute('src');el.load()};
+
+const PLAY='<path d="M8 5v14l11-7z"/>', PAUSE='<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>';
+const fmt=s=>{
+  if(!isFinite(s))return '0:00';
+  const h=Math.floor(s/3600), mi=Math.floor(s%3600/60), sec=String(Math.floor(s%60)).padStart(2,'0');
+  return h?h+':'+String(mi).padStart(2,'0')+':'+sec:mi+':'+sec;
+};
+
+$('list').innerHTML=LIB.map((t,n)=>`<li><button data-n="${n}">${t.title}<small>${fmt(total(n))}</small></button></li>`).join('');
+$('list').addEventListener('click',e=>{const b=e.target.closest('button');if(b)playMusic(+b.dataset.n)});
+
+function showErr(msg){$('err').textContent=msg;$('err').hidden=false}
+function hideErr(){$('err').hidden=true;$('err').textContent=''}
+
+// Run a handler only for events coming from the element that is currently active
+const onA=(evs,fn)=>els.forEach(el=>evs.forEach(ev=>el.addEventListener(ev,e=>{if(e.target===A())fn(e)})));
+// Apply a pending start offset once the file's metadata is known
+els.forEach(el=>el.addEventListener('loadedmetadata',()=>{if(el._start){el.currentTime=el._start;el._start=0}}));
+
+function playMusic(n){
+  m=(n+LIB.length)%LIB.length;
+  $('title').textContent=M().title;
+  $('seek').disabled=false;
+  $('seek').value=0;
+  document.querySelectorAll('#list button').forEach((b,k)=>k===m?b.setAttribute('aria-current','true'):b.removeAttribute('aria-current'));
+  setMeta();
+  loadPart(0,0,true);
+}
+
+function loadPart(k,startAt,play){
+  if(pre!==-1){clear(B());pre=-1}
+  p=k;
+  hideErr();
+  const el=A();
+  el._start=startAt;
+  el.preload='auto';
+  el.src=srcOf(m,k);          // the browser now sends Range requests as needed
+  if(play)el.play().catch(()=>{});
+}
+
+// Current part ended: switch to the preloaded element. After the last part, wrap to the first (loop).
+function nextPart(){
+  const k=(p+1)%M().durs.length, old=A(), nxt=B();
+  if(pre!==k){nxt._start=0;nxt.preload='auto';nxt.src=srcOf(m,k)}   // not preloaded in time: small gap
+  cur=1-cur; p=k; pre=-1;
+  clear(old);
+  hideErr();
+  if(nxt.error){reportError();updateState();return}
+  nxt.play().catch(()=>{});
+  updateTime();
+}
+onA(['ended'],nextPart);
+
+// ~90 s before the end of a part, start loading the next one into the idle element
+function maybePreload(){
+  const el=A(), d=el.duration;
+  if(!isFinite(d)||!d)return;
+  const k=(p+1)%M().durs.length;
+  if(d-el.currentTime<90&&pre!==k){
+    pre=k;
+    const n=B(); n._start=0; n.preload='auto'; n.src=srcOf(m,k); n.load();
+  }
+}
+
+function toggle(){
+  if(m<0)return playMusic(0);
+  const el=A(); el.paused?el.play().catch(()=>{}):el.pause();
+}
+$('toggle').onclick=toggle;
+$('prev').onclick=()=>{ if(m<0)return; gtime()>3?seekTo(0):playMusic(m-1) };
+$('next').onclick=()=>{ if(m<0)return playMusic(0); playMusic(m+1) };
+
+function updateState(){
+  const pl=!A().paused;
+  $('ti').innerHTML=pl?PAUSE:PLAY;
+  $('toggle').setAttribute('aria-label',pl?'Pause':'Play');
+  if('mediaSession' in navigator)navigator.mediaSession.playbackState=pl?'playing':'paused';
+}
+// A part reaching its end fires "pause" first; ignore that so the UI doesn't flicker during handoff
+onA(['play','pause'],()=>{ if(A().ended)return; updateState() });
+
+function updateBuffer(){
+  const el=A(), d=el.duration;
+  if(!isFinite(d)||!d)return;
+  let got=0, end=el.currentTime;
+  for(let k=0;k<el.buffered.length;k++){
+    const s=el.buffered.start(k), e=el.buffered.end(k);
+    got+=e-s;
+    if(s<=el.currentTime+0.5&&e>=el.currentTime)end=Math.max(end,e);
+  }
+  $('buf').style.width=Math.min(100,(offset(m,p)+end)/total(m)*100)+'%';
+  $('rem').textContent='Buffered: '+Math.min(100,Math.round(got/d*100))+'%';
+}
+function updateTime(){
+  if(m<0)return;
+  const g=gtime(), T=total(m);
+  $('cur').textContent=fmt(g);
+  $('dur').textContent=fmt(T);
+  $('dlp').textContent=`Part ${p+1} of ${M().durs.length}`;
+  if(!scrubbing){
+    $('pos').style.width=Math.min(100,g/T*100)+'%';
+    $('seek').value=g/T*100000;
+  }
+  if('mediaSession' in navigator){
+    try{navigator.mediaSession.setPositionState({duration:T,playbackRate:A().playbackRate||1,position:Math.min(g,T)})}catch(e){}
+  }
+}
+onA(['progress','loadedmetadata','durationchange','timeupdate','seeked'],()=>{
+  const d=A().duration;
+  if(isFinite(d)&&d)M().durs[p]=d;      // replace the estimate with the real length
+  updateBuffer();updateTime();maybePreload();
+});
+onA(['loadstart'],()=>{$('rem').textContent='Buffered: 0%'});
+
+// Errors: missing file, bad path, network drop, unsupported format
+function reportError(){
+  const e=A().error; if(!e)return;
+  const file=A().getAttribute('src');
+  if(e.code===2)showErr('Network problem while loading '+file+'. Check your connection and press play to retry.');
+  else if(e.code===4)showErr('Can\u2019t load '+file+'. Check that the file exists and the path is correct.');
+  else showErr('This file can\u2019t be played ('+file+').');
+  updateState();
+}
+onA(['error'],reportError);
+
+// Seeking across the whole track: map the time to a part and an offset inside it
+function seekTo(g){
+  if(m<0)return;
+  const durs=M().durs, T=total(m);
+  g=Math.max(0,Math.min(g,T-0.5));
+  let k=0, acc=0;
+  while(k<durs.length-1&&g>=acc+durs[k]){acc+=durs[k];k++}
+  const off=g-acc;
+  if(k===p)A().currentTime=off; else loadPart(k,off,!A().paused);
+}
+$('seek').addEventListener('input',e=>{
+  scrubbing=true;
+  const f=e.target.value/100000;
+  $('cur').textContent=fmt(f*total(m));
+  $('pos').style.width=f*100+'%';
+});
+$('seek').addEventListener('change',e=>{
+  seekTo(e.target.value/100000*total(m));
+  scrubbing=false;
+});
+
+// Background / lock screen playback
+function setMeta(){
+  if(!('mediaSession' in navigator)||m<0)return;
+  navigator.mediaSession.metadata=new MediaMetadata({title:M().title,artist:'Music Player',album:'Library'});
+}
+if('mediaSession' in navigator){
+  const ms=navigator.mediaSession;
+  const set=(n,f)=>{try{ms.setActionHandler(n,f)}catch(e){}};
+  set('play',()=>A().play());
+  set('pause',()=>A().pause());
+  set('previoustrack',()=>$('prev').click());
+  set('nexttrack',()=>$('next').click());
+  set('seekbackward',d=>seekTo(gtime()-(d.seekOffset||10)));
+  set('seekforward',d=>seekTo(gtime()+(d.seekOffset||10)));
+  set('seekto',d=>seekTo(d.seekTime));
+}
+</script>
+</body>
+</html>
